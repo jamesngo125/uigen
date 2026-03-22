@@ -675,3 +675,211 @@ test("rename handles empty directories", () => {
   expect(fs.exists("/moved-empty-dir")).toBe(true);
   expect(fs.getNode("/moved-empty-dir")?.type).toBe("directory");
 });
+
+// --- reset ---
+
+test("reset clears all files and directories", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/a.txt", "content");
+  fs.createDirectory("/src");
+  fs.createFile("/src/b.txt", "content2");
+
+  fs.reset();
+
+  expect(fs.exists("/a.txt")).toBe(false);
+  expect(fs.exists("/src")).toBe(false);
+  expect(fs.exists("/src/b.txt")).toBe(false);
+  expect(fs.exists("/")).toBe(true);
+  expect(fs.getNode("/")?.type).toBe("directory");
+  expect(fs.listDirectory("/")).toEqual([]);
+});
+
+test("reset allows creating new files afterward", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/old.txt", "old");
+  fs.reset();
+
+  const file = fs.createFile("/new.txt", "new");
+  expect(file).toBeDefined();
+  expect(fs.readFile("/new.txt")).toBe("new");
+  expect(fs.getAllFiles().size).toBe(1);
+});
+
+// --- getNode ---
+
+test("getNode returns file node", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/test.txt", "content");
+
+  const node = fs.getNode("/test.txt");
+  expect(node).toBeDefined();
+  expect(node?.type).toBe("file");
+  expect(node?.name).toBe("test.txt");
+  expect(node?.content).toBe("content");
+});
+
+test("getNode returns directory node", () => {
+  const fs = new VirtualFileSystem();
+  fs.createDirectory("/src");
+
+  const node = fs.getNode("/src");
+  expect(node).toBeDefined();
+  expect(node?.type).toBe("directory");
+  expect(node?.children).toBeDefined();
+});
+
+test("getNode returns null for non-existent path", () => {
+  const fs = new VirtualFileSystem();
+  expect(fs.getNode("/nope")).toBeNull();
+});
+
+test("getNode normalizes path", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/test.txt", "content");
+
+  expect(fs.getNode("test.txt")).toBeDefined();
+  expect(fs.getNode("//test.txt")).toBeDefined();
+});
+
+// --- createFile edge cases ---
+
+test("createFile with default empty content", () => {
+  const fs = new VirtualFileSystem();
+  const file = fs.createFile("/empty.txt");
+
+  expect(file).toBeDefined();
+  expect(file?.content).toBe("");
+  expect(fs.readFile("/empty.txt")).toBe("");
+});
+
+// --- replaceInFile edge cases ---
+
+test("replaceInFile with empty oldStr returns error", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/test.txt", "hello world");
+
+  const result = fs.replaceInFile("/test.txt", "", "replacement");
+  expect(result).toContain("Error: String not found");
+});
+
+test("replaceInFile with regex special characters in oldStr", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/test.txt", "price is $100.00 (USD)");
+
+  const result = fs.replaceInFile("/test.txt", "$100.00 (USD)", "€90.00 (EUR)");
+  expect(result).toContain("Replaced 1 occurrence");
+  expect(fs.readFile("/test.txt")).toBe("price is €90.00 (EUR)");
+});
+
+test("replaceInFile with multiline content", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/test.txt", "line1\nline2\nline3");
+
+  const result = fs.replaceInFile("/test.txt", "line2\nline3", "replaced");
+  expect(result).toContain("Replaced 1 occurrence");
+  expect(fs.readFile("/test.txt")).toBe("line1\nreplaced");
+});
+
+// --- deserialize clears previous state ---
+
+test("deserialize clears existing files before loading", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/old.txt", "old content");
+
+  fs.deserialize({ "/new.txt": "new content" });
+
+  expect(fs.exists("/old.txt")).toBe(false);
+  expect(fs.readFile("/new.txt")).toBe("new content");
+});
+
+test("deserializeFromNodes clears existing files before loading", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/old.txt", "old content");
+
+  fs.deserializeFromNodes({
+    "/": { type: "directory", name: "/", path: "/" },
+    "/new.txt": { type: "file", name: "new.txt", path: "/new.txt", content: "new" },
+  });
+
+  expect(fs.exists("/old.txt")).toBe(false);
+  expect(fs.readFile("/new.txt")).toBe("new");
+});
+
+// --- serialize edge cases ---
+
+test("serialize excludes Map children from directory nodes", () => {
+  const fs = new VirtualFileSystem();
+  fs.createDirectory("/src");
+  fs.createFile("/src/a.txt", "content");
+
+  const serialized = fs.serialize();
+
+  expect(serialized["/src"].children).toBeUndefined();
+  expect(serialized["/"].children).toBeUndefined();
+});
+
+test("serialize and deserializeFromNodes round-trip", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/App.jsx", "export default () => <div/>");
+  fs.createDirectory("/components");
+  fs.createFile("/components/Button.tsx", "button code");
+
+  const serialized = fs.serialize();
+
+  const fs2 = new VirtualFileSystem();
+  fs2.deserializeFromNodes(serialized);
+
+  expect(fs2.readFile("/App.jsx")).toBe("export default () => <div/>");
+  expect(fs2.readFile("/components/Button.tsx")).toBe("button code");
+  expect(fs2.exists("/components")).toBe(true);
+});
+
+// --- getAllFiles edge cases ---
+
+test("getAllFiles on empty filesystem returns empty map", () => {
+  const fs = new VirtualFileSystem();
+  const files = fs.getAllFiles();
+  expect(files.size).toBe(0);
+});
+
+// --- viewFile edge cases ---
+
+test("viewFile with view range clamped to file bounds", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/test.txt", "line1\nline2\nline3");
+
+  const view = fs.viewFile("/test.txt", [0, 100]);
+  expect(view).toBe("1\tline1\n2\tline2\n3\tline3");
+});
+
+// --- insertInFile edge cases ---
+
+test("insertInFile with empty text inserts empty line", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/test.txt", "line1\nline2");
+
+  const result = fs.insertInFile("/test.txt", 1, "");
+  expect(result).toBe("Text inserted at line 1 in /test.txt");
+  expect(fs.readFile("/test.txt")).toBe("line1\n\nline2");
+});
+
+// --- createDirectory edge cases ---
+
+test("createDirectory returns null when parent doesn't exist and isn't auto-created", () => {
+  const fs = new VirtualFileSystem();
+  const dir = fs.createDirectory("/a/b/c");
+
+  expect(dir).toBeNull();
+  expect(fs.exists("/a/b/c")).toBe(false);
+});
+
+// --- deleteFile on nested structure removes from parent ---
+
+test("deleteFile removes node from parent's children map", () => {
+  const fs = new VirtualFileSystem();
+  fs.createFile("/test.txt", "content");
+  fs.deleteFile("/test.txt");
+
+  const rootContents = fs.listDirectory("/");
+  expect(rootContents).toEqual([]);
+});

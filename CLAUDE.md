@@ -25,8 +25,8 @@ All `dev`/`build`/`start` scripts require `NODE_OPTIONS='--require ./node-compat
 
 1. **Chat** (`ChatProvider` → `/api/chat` route) — User messages are sent to Claude via `@ai-sdk/anthropic` with `streamText()`. The LLM is given two tools: `str_replace_editor` and `file_manager`.
 2. **Virtual File System** (`VirtualFileSystem` class in `src/lib/file-system.ts`) — All generated code lives in-memory, never written to disk. The VFS is serialized to JSON for API transport and Prisma persistence.
-3. **Tool Execution** — LLM tool calls (`create`, `str_replace`, `insert`, `view` on `str_replace_editor`; `rename`, `delete` on `file_manager`) mutate the VFS both server-side (in the API route) and client-side (via `handleToolCall` in `FileSystemContext`).
-4. **Live Preview** (`PreviewFrame`) — Files from the VFS are transformed with `@babel/standalone` (JSX/TS → JS), bundled into blob URLs with an import map, and rendered in a sandboxed iframe. Third-party imports resolve via `esm.sh`. Entry point is `/App.jsx` by convention.
+3. **Tool Execution** — LLM tool calls (`create`, `str_replace`, `insert`, `view` on `str_replace_editor`; `rename`, `delete` on `file_manager`) mutate the VFS both server-side (in the API route) and client-side (via `handleToolCall` in `FileSystemContext`). Tool schemas are defined in `src/lib/tools/str-replace.ts` and `src/lib/tools/file-manager.ts`.
+4. **Live Preview** (`PreviewFrame`) — Files from the VFS are transformed with `@babel/standalone` (JSX/TS → JS), bundled into blob URLs with an import map, and rendered in a sandboxed iframe. Third-party imports resolve via `esm.sh`. Entry point is `/App.jsx` by convention. The full pipeline (`transformJSX`, `createImportMap`, `createPreviewHTML`) lives in `src/lib/transform/jsx-transformer.ts`. The preview iframe uses Tailwind CDN (`cdn.tailwindcss.com`), not the app's own Tailwind v4.
 
 ### Key Contexts (React)
 
@@ -44,6 +44,10 @@ Defined in `src/lib/prompts/generation.tsx`. Key constraints for generated code:
 - Use Tailwind CSS for styling, not inline styles
 - Use `@/` import alias for local files
 - No HTML files — `/App.jsx` is the entry point
+
+### Server Actions
+
+Project CRUD (create, get, list) is handled via Next.js server actions in `src/actions/`. These are called from client components for project management operations.
 
 ### Auth & Persistence
 
